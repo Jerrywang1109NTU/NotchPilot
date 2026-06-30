@@ -18,6 +18,8 @@ struct UsageQuotaDashboardView: View {
                                            fraction: locked ? 0 : claude.fiveHourFill,
                                            tint: Theme.claudeFiveHour,
                                            detail: locked ? L("common.not_logged_in") : resetText(claude.fiveHourReset, fallback: claude.usesRealLimits ? L("usage.window_5h") : L("usage.estimate")),
+                                           resetDate: locked ? nil : claude.fiveHourReset,
+                                           resetEstimate: !locked && claude.fiveHourResetIsEstimate,
                                            locked: locked, lockBadge: locked))
             result.append(QuotaDisplayItem(id: "claude-weekly",
                                            provider: "Claude Code",
@@ -25,6 +27,7 @@ struct UsageQuotaDashboardView: View {
                                            fraction: locked ? 0 : claude.weeklyDisplayFill,
                                            tint: Theme.claudeWeekly,
                                            detail: locked ? L("common.not_logged_in") : (claude.weeklyIsEstimated ? L("usage.estimate") : resetText(claude.weeklyReset, fallback: L("usage.window_week"))),
+                                           resetDate: locked ? nil : claude.weeklyReset,
                                            locked: locked, lockBadge: false))
         }
         if providers.contains(.codex) {
@@ -35,6 +38,7 @@ struct UsageQuotaDashboardView: View {
                                            fraction: locked ? 0 : codex.fiveHourFill,
                                            tint: Theme.codexFiveHour,
                                            detail: locked ? L("common.not_logged_in") : resetText(codex.snapshot?.primary?.resetDate, fallback: L("usage.waiting_session")),
+                                           resetDate: locked ? nil : codex.snapshot?.primary?.resetDate,
                                            locked: locked, lockBadge: locked))
             result.append(QuotaDisplayItem(id: "codex-weekly",
                                            provider: "Codex",
@@ -42,6 +46,7 @@ struct UsageQuotaDashboardView: View {
                                            fraction: locked ? 0 : codex.weeklyFill,
                                            tint: Theme.codexWeekly,
                                            detail: locked ? L("common.not_logged_in") : resetText(codex.snapshot?.secondary?.resetDate, fallback: L("usage.waiting_session")),
+                                           resetDate: locked ? nil : codex.snapshot?.secondary?.resetDate,
                                            locked: locked, lockBadge: false))
         }
         return result
@@ -62,14 +67,11 @@ struct UsageQuotaDashboardView: View {
 
     private var activityCard: some View {
         VStack(spacing: 8) {
+            // Codex's two windows ABOVE the ring, Claude's two BELOW — single column, 4 rows total.
+            legendColumn(items.filter { $0.id.hasPrefix("codex") })
             ActivityRingStack(items: items)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 6) {
-                ForEach(items) { item in
-                    legendItem(item)
-                }
-            }
+            legendColumn(items.filter { $0.id.hasPrefix("claude") })
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -81,25 +83,40 @@ struct UsageQuotaDashboardView: View {
         )
     }
 
+    private func legendColumn(_ rows: [QuotaDisplayItem]) -> some View {
+        VStack(spacing: 5) {
+            ForEach(rows) { legendItem($0) }
+        }
+    }
+
     private func legendItem(_ item: QuotaDisplayItem) -> some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             if item.locked {
                 Image(systemName: "lock.fill")
-                    .font(.system(size: 8, weight: .bold))
+                    .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(Theme.quiet)
-                    .frame(width: 7)
+                    .frame(width: 8)
             } else {
                 Circle()
                     .fill(item.tint)
-                    .frame(width: 7, height: 7)
+                    .frame(width: 8, height: 8)
                     .shadow(color: item.tint.opacity(0.65), radius: 3)
             }
+            // Label AND value share ONE font now (was system vs rounded — the "inconsistent font" bug).
             Text(item.shortLabel)
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(item.locked ? Theme.quiet : Theme.muted)
                 .lineLimit(1)
-                .minimumScaleFactor(0.72)
-            Spacer(minLength: 0)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 8)
+            // Concrete refresh time: "21:30", "21:30+" next-day, "M/d" weekly, "~" estimate, "—" unknown.
+            if !item.locked {
+                Text(Fmt.resetClock(item.resetDate).map { (item.resetEstimate ? "~" : "") + $0 } ?? "—")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.quiet)
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
         }
     }
 
@@ -184,6 +201,8 @@ private struct QuotaDisplayItem: Identifiable {
     let fraction: Double
     let tint: Color
     let detail: String
+    var resetDate: Date? = nil     // when this window next refreshes (nil = unknown / proxy / no session)
+    var resetEstimate: Bool = false // resetDate is a scan-based estimate (statusline stale) → show "~"
     var locked: Bool = false       // provider enabled but not signed in → greyed, no live arc
     var lockBadge: Bool = false    // draw a single lock glyph on this ring (provider's head ring)
 
@@ -206,8 +225,8 @@ private struct ActivityRingStack: View {
         let anyLive = !liveItems.isEmpty
         ZStack {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                let size = CGFloat(178 - index * 27)
-                let lineWidth = CGFloat(index == 0 ? 14 : 13)
+                let size = CGFloat(178 - index * 32)          // wider radial step so rings never touch
+                let lineWidth = CGFloat(12)                    // uniform width → a clean black gap between rings
                 Circle()
                     .stroke(Color.white.opacity(item.locked ? 0.06 : 0.10), lineWidth: lineWidth)
                     .frame(width: size, height: size)

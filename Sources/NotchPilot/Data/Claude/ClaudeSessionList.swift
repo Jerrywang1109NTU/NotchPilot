@@ -174,9 +174,14 @@ final class ClaudeSessionStore: ObservableObject {
         // Title-parse only the newest `parseCap` within the window, so a wide window stays responsive.
         let recent = files.sorted { $0.mtime > $1.mtime }.prefix(parseCap)
 
+        let genCwd = GenScratch.dir.path
         var byCwd: [String: [SessionInfo]] = [:]
         for f in recent {
             let meta = metadata(of: f.url)
+            // Hide NotchPilot's OWN headless `claude -p` transcripts (automation-button generation +
+            // handoff summaries). New ones run in the dedicated gen cwd; legacy ones (before the cwd was
+            // pinned) inherited "/" — neither is ever a real user session. (No real session runs from "/".)
+            if meta.cwd == genCwd || meta.cwd == "/" { continue }
             let cwd = meta.cwd.isEmpty ? L("misc.unknown_dir") : meta.cwd
             let info = SessionInfo(id: f.url.deletingPathExtension().lastPathComponent,
                                    title: meta.title,

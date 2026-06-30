@@ -65,6 +65,21 @@ final class NotchWindowController {
         return NSRect(x: layout.centerX - s.width / 2, y: layout.topY - s.height, width: s.width, height: s.height)
     }
 
+    /// Screen rects of the two side-zone icons (album-art/quota on the left, waveform/quota on the
+    /// right) in the expanded pill. `HoverController` tests the cursor against these to drive the
+    /// per-icon hover reveal. The full pill height is covered so hovering the icon OR the reveal text
+    /// under it both count as that side.
+    private func sideZoneRect(left: Bool) -> NSRect {
+        let s = config.sideZone
+        let h = metrics.notchHeight + 30                 // the expanded pill height (see NotchRootView)
+        let half = layout.notchWidth / 2
+        let pad: CGFloat = 8                              // a little slack so the edge is easy to hit
+        let x = left ? (layout.centerX - half - s - pad) : (layout.centerX + half - pad)
+        return NSRect(x: x, y: layout.topY - h, width: s + pad * 2, height: h)
+    }
+    var leftZoneRect: NSRect { sideZoneRect(left: true) }
+    var rightZoneRect: NSRect { sideZoneRect(left: false) }
+
     private func applyFrame() {
         let frame = NotchGeometry.windowFrame(layout, openSize: config.openSize)
         panel.setFrame(frame, display: true)

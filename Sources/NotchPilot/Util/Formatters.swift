@@ -62,6 +62,21 @@ enum Fmt {
         return f.string(from: date)
     }
 
+    /// Concrete reset/refresh clock time. Same day → "21:30"; next day → "21:30+"; ≥2 days out
+    /// (e.g. a weekly window) → "M/d". Returns nil when there is no known reset (proxy weekly, no
+    /// Codex session, or an already-passed/rolled-over window) so callers can show a dash.
+    static func resetClock(_ date: Date?, now: Date = Date()) -> String? {
+        guard let date, date > now else { return nil }
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: date)).day ?? 0
+        let f = DateFormatter()
+        switch days {
+        case ...0: f.dateFormat = "HH:mm"; return f.string(from: date)
+        case 1:    f.dateFormat = "HH:mm"; return f.string(from: date) + "+"
+        default:   f.dateFormat = "M/d";   return f.string(from: date)
+        }
+    }
+
     /// "m:ss" media time.
     static func clock(_ seconds: Double) -> String {
         guard seconds.isFinite, seconds >= 0 else { return "0:00" }

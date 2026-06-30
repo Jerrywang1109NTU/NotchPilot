@@ -4,10 +4,10 @@ import SwiftUI
 /// sides flank the camera:
 ///   Playing music → album art (left) + waveform (right)
 ///   Otherwise     → the first two enabled providers' quotas (left / right)
-/// This view is IDENTICAL in the collapsed and hover (`.expanded`) states — same text, sizes and
-/// layout. Hover does NOT change the content; it only grows the dark backdrop a little (see
-/// `NotchRootView`). The content is top-aligned so the extra backdrop appears as a black border
-/// around/below the unchanged pill.
+///
+/// On HOVER (`.expanded`) the pill grows a little taller and reveals a second row BELOW the notch
+/// (NotchNook-style): music → a scrolling title — artist marquee; otherwise → each provider's 5h
+/// refresh clock (e.g. "5h 21:30"). The top row is unchanged; only the reveal row appears.
 struct ClosedPillView: View {
     @EnvironmentObject var claude: ClaudeUsageStore
     @EnvironmentObject var codex: CodexUsageStore
@@ -15,6 +15,7 @@ struct ClosedPillView: View {
     @EnvironmentObject var config: AppConfig
     @EnvironmentObject var entitlements: Entitlements
     @EnvironmentObject var metrics: NotchMetrics
+    @EnvironmentObject var hover: HoverController
 
     private func authed(_ p: ProviderKind) -> Bool {
         switch p { case .claude: return claude.authed; case .codex: return codex.authed }
@@ -32,7 +33,30 @@ struct ClosedPillView: View {
         glanceProviders.count > 1 ? glanceProviders[1] : nil
     }
 
+    /// A specific side-zone icon is hovered → reveal just that icon's detail under the notch.
+    private var revealing: Bool { hover.state == .expanded && hover.hoveredZone != .none }
+
     var body: some View {
+        VStack(spacing: 0) {
+            pillRow
+                .frame(height: metrics.notchHeight)
+            if revealing {
+                revealRow
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 2)
+                    .transition(.opacity)
+            }
+        }
+        // Top-align so the content stays pinned under the notch and the hover backdrop grows below it.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.easeInOut(duration: 0.22), value: media.isPlaying)
+        .animation(.easeInOut(duration: 0.2), value: revealing)
+        .animation(.easeInOut(duration: 0.15), value: hover.hoveredZone)
+    }
+
+    /// The always-present pill row: album-art/quota (left) · notch gap · waveform/quota (right).
+    private var pillRow: some View {
         HStack(spacing: 0) {
             leftContent
                 .frame(width: config.sideZone)
@@ -42,9 +66,67 @@ struct ClosedPillView: View {
                 .frame(width: config.sideZone)
                 .offset(x: -7)              // nudge toward the notch center
         }
-        // Top-align so the content stays pinned under the notch and the hover backdrop grows below it.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.easeInOut(duration: 0.22), value: media.isPlaying)
+    }
+
+    // MARK: Per-icon hover reveal — ONLY the hovered icon's detail (no dot, no provider name)
+
+    @ViewBuilder private var revealRow: some View {
+        switch hover.hoveredZone {
+        case .left:  detail(forSide: leftProvider)
+        case .right: detail(forSide: rightProvider)
+        case .none:  EmptyView()
+        }
+    }
+
+    /// The detail for one hovered side: the playing song's name (while music plays), else that side's
+    /// provider 5h refresh time in grey.
+    @ViewBuilder private func detail(forSide provider: ProviderKind?) -> some View {
+        if media.isPlaying {
+            songName
+        } else if let p = provider {
+            refreshTime(p)
+        } else {
+            EmptyView()
+        }
+    }
+
+    /// The playing track, centered under the notch: "Title — Artist" on top, album beneath in a quieter
+    /// tone (iOS-26 label hierarchy). Each line scrolls only if it overflows.
+    private var songName: some View {
+        let head = [media.now.title ?? "", media.now.artist ?? ""].filter { !$0.isEmpty }.joined(separator: "  —  ")
+        let album = media.now.album ?? ""
+        return VStack(spacing: 1.5) {
+            MarqueeText(text: head, font: .system(size: 11.5, weight: .medium),
+                        color: .white.opacity(0.92), centered: true)
+                .frame(height: 15)
+            if !album.isEmpty {
+                MarqueeText(text: album, font: .system(size: 9, weight: .regular),
+                            color: .white.opacity(0.4), centered: true)
+                    .frame(height: 11)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// A provider's 5h refresh clock in grey (NotchNook-style), e.g. "5h 21:30" / "5h ~14:05" / "5h —".
+    /// A leading "~" marks an estimate (Claude's scan-based fallback when the statusline is stale).
+    private func refreshTime(_ p: ProviderKind) -> some View {
+        let est = (p == .claude) && claude.fiveHourResetIsEstimate
+        let clock = Fmt.resetClock(fiveHourReset(p)).map { (est ? "~" : "") + $0 } ?? "—"
+        return Text("5h  \(clock)")
+            .font(.system(size: 11, weight: .medium, design: .rounded))
+            .foregroundStyle(.white.opacity(0.6))      // iOS-26 secondary-label feel
+            .monospacedDigit()
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4)                           // nudge the refresh time down 4pt
+    }
+
+    private func fiveHourReset(_ p: ProviderKind) -> Date? {
+        switch p {
+        case .claude: return claude.fiveHourReset
+        case .codex:  return codex.snapshot?.primary?.resetDate
+        }
     }
 
     @ViewBuilder private var leftContent: some View {

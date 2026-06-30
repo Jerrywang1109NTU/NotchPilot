@@ -96,16 +96,22 @@ enum HandoffSummarizer {
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bin)
+        let sid = UUID().uuidString
+        // Delete this summary's transcript on the way out so it never appears in the 会话 list.
+        defer { GenScratch.deleteTranscript(sessionID: sid) }
         p.arguments = [
             "-p", "--output-format", "stream-json", "--verbose",
             "--json-schema", schemaJSON, "--append-system-prompt", systemPrompt,
             "--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit", "Read",
             "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite", "Task",
-            "--session-id", UUID().uuidString,
+            "--session-id", sid,
         ]
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
         p.environment = env
+        // Same dedicated scratch cwd as AutomationCenter (see GenScratch) so the transcript is
+        // filterable/deletable instead of landing in the inherited "/" project folder.
+        p.currentDirectoryURL = GenScratch.dir
 
         let outPipe = Pipe(), inPipe = Pipe(), errPipe = Pipe()
         p.standardOutput = outPipe; p.standardInput = inPipe; p.standardError = errPipe

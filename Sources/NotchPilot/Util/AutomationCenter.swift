@@ -30,6 +30,10 @@ final class AutomationCenter: ObservableObject {
 
     private var process: Process?
     private var cancelled = false
+    /// Session ids of the headless `claude -p` generations behind the CURRENT chat (one per turn —
+    /// refines spawn a fresh `--session-id` each time). Their transcripts pollute the 会话 list, so we
+    /// delete them once the chat is saved/discarded. Cleared whenever the chat resets.
+    private var genSessionIDs: [String] = []
 
     private final class Box: @unchecked Sendable {
         var draft: AutomationDraft?
@@ -44,15 +48,25 @@ final class AutomationCenter: ObservableObject {
     /// Open the chat for a brand-new automation (empty transcript).
     func startNew() {
         cancel()
+        purgeGenTranscripts()       // discard the previous chat's generation transcripts
         messages = []; intent = ""
         phase = .idle; composing = true
     }
 
-    /// After a button is saved from the conversation, clear it so 新建 starts clean next time.
+    /// After a button is saved from the conversation, clear it so 新建 starts clean next time. Also
+    /// deletes the headless generation session(s) used to create the button so they don't show up in
+    /// the 会话 list (the user's explicit ask: "创建按钮之后直接删除用于创建按钮的会话").
     func clearAfterSave() {
         cancel()
+        purgeGenTranscripts()
         messages = []; intent = ""
         phase = .idle; composing = false
+    }
+
+    /// Delete the transcripts of this chat's generation sessions, then forget their ids.
+    private func purgeGenTranscripts() {
+        for sid in genSessionIDs { GenScratch.deleteTranscript(sessionID: sid) }
+        genSessionIDs.removeAll()
     }
 
     func closeChat() { composing = false }
@@ -105,17 +119,22 @@ final class AutomationCenter: ObservableObject {
     private func run(prompt: String, bin: String) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bin)
+        let sid = UUID().uuidString
+        genSessionIDs.append(sid)               // remember it so we can delete its transcript on save
         p.arguments = [
             "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
             "--json-schema", NotchAutomation.schemaJSON,
             "--append-system-prompt", NotchAutomation.systemPrompt,
             "--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit", "Read",
             "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite", "Task",
-            "--session-id", UUID().uuidString,
+            "--session-id", sid,
         ]
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "\(NSHomeDirectory())/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
         p.environment = env
+        // Pin the cwd so the transcript lands in our dedicated, filterable/deletable gen folder
+        // (otherwise it inherits "/" and pollutes the 会话 list under a "/" group).
+        p.currentDirectoryURL = GenScratch.dir
 
         let outPipe = Pipe(), inPipe = Pipe(), errPipe = Pipe()
         p.standardOutput = outPipe; p.standardInput = inPipe; p.standardError = errPipe

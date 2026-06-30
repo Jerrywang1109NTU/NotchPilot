@@ -68,7 +68,23 @@ final class ClaudeUsageStore: ObservableObject {
         guard let s = scan else { return 0 }
         return min(1, s.weighted5h / max(1, PlanLimits.claudeFiveHourWeighted))
     }
-    var fiveHourReset: Date? { usesRealLimits ? statusline?.fiveHour?.resetDate : nil }
+    /// When the 5h window next frees up. Prefers the REAL statusline reset (when fresh AND still in the
+    /// future); otherwise ESTIMATES from the always-current JSONL scan — the oldest message in the
+    /// rolling 5h window ages out at `oldest5h + 5h`. This survives a stale statusline (the bridge only
+    /// updates while a Claude session renders its statusline; left idle it goes stale and its reset
+    /// passes → would otherwise blank out). nil only when there's been no Claude activity in the last 5h.
+    var fiveHourReset: Date? {
+        if usesRealLimits, let d = statusline?.fiveHour?.resetDate, d > Date() { return d }
+        if let o = scan?.oldest5h {
+            let est = o.addingTimeInterval(5 * 3600)
+            return est > Date() ? est : nil
+        }
+        return nil
+    }
+    /// True when `fiveHourReset` is the scan-based estimate rather than the real statusline reset.
+    var fiveHourResetIsEstimate: Bool {
+        !(usesRealLimits && (statusline?.fiveHour?.resetDate.map { $0 > Date() } ?? false))
+    }
 
     /// Real weekly (7-day) window fill, only available from the statusline bridge.
     var weeklyFill: Double? {

@@ -7,6 +7,11 @@ import SwiftUI
 ///   .full      — clicking the expanded bar opens the full panel (dashboard / tabs).
 enum NotchState: Equatable { case collapsed, expanded, full }
 
+/// Which side-zone icon the cursor is over while the pill is hovered (`.expanded`). Drives the
+/// per-icon reveal (left = album-art/first-provider, right = waveform/second-provider). `.none` =
+/// over the notch center or off the pill → no reveal.
+enum PillZone: Equatable { case none, left, right }
+
 /// Drives the state from cursor position + clicks. Publishes `state`; the SwiftUI tree animates
 /// the morph. The window frame is fixed at the full size, so this only flips `state` + click-through.
 ///
@@ -19,6 +24,8 @@ enum NotchState: Equatable { case collapsed, expanded, full }
 final class HoverController: ObservableObject {
 
     @Published private(set) var state: NotchState = .collapsed
+    /// Which side-zone icon the cursor is over while `.expanded` (drives the per-icon hover reveal).
+    @Published private(set) var hoveredZone: PillZone = .none
 
     /// For refresh cadence (open = any non-collapsed state).
     var isOpen: Bool { state != .collapsed }
@@ -58,9 +65,11 @@ final class HoverController: ObservableObject {
     private func installMonitors() {
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
             self?.evaluateOpen()
+            self?.updateHoveredZone()
         }
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
             self?.evaluateOpen()
+            self?.updateHoveredZone()
             return event
         }
     }
@@ -70,6 +79,20 @@ final class HoverController: ObservableObject {
         if NSPointInRect(NSEvent.mouseLocation, ctrl.triggerZone) {
             expand()
         }
+    }
+
+    /// While hovering (`.expanded`), figure out which side-zone icon the cursor is over so the pill can
+    /// reveal only that icon's detail (song name / refresh time). The window is click-through in
+    /// `.expanded`, so SwiftUI `.onHover` can't be used — we derive the zone from the global cursor.
+    private func updateHoveredZone() {
+        guard !forced, state == .expanded, let ctrl else {
+            if hoveredZone != .none { hoveredZone = .none }
+            return
+        }
+        let p = NSEvent.mouseLocation
+        let z: PillZone = NSPointInRect(p, ctrl.leftZoneRect) ? .left
+                        : NSPointInRect(p, ctrl.rightZoneRect) ? .right : .none
+        if z != hoveredZone { hoveredZone = z }
     }
 
     /// collapsed → expanded (hover): the lightweight HUD bar. Kept cheap so the open is instant.
@@ -166,6 +189,7 @@ final class HoverController: ObservableObject {
     private func setState(_ s: NotchState) {
         guard state != s else { return }
         state = s
+        if s != .expanded, hoveredZone != .none { hoveredZone = .none }   // no reveal outside hover
         // Non-click-through ONLY in the `.full` state (when the user is actually interacting with the
         // panel). A full-size non-click-through window blocks the ENTIRE screen region it covers
         // (`hitTest` returning nil does NOT pass clicks through to other apps; only `ignoresMouseEvents`

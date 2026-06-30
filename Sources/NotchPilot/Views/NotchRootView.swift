@@ -18,11 +18,16 @@ struct NotchRootView: View {
 
     private var state: NotchState { hover.state }
 
+    /// A specific side-zone icon is being hovered → reveal its detail under the notch (and grow the
+    /// pill to fit it). Hovering the notch center (no icon) stays at the subtle hover size, no reveal.
+    /// Kept ≤ config.expandSize.height (80) so the cursor on the taller pill still sits inside
+    /// `expandedScreenRect` and doesn't immediately collapse.
+    private var revealing: Bool { state == .expanded && hover.hoveredZone != .none }
+
     private var size: CGSize {
         switch state {
         case .collapsed: return CGSize(width: metrics.notchWidth + config.sideZone * 2, height: metrics.notchHeight + 2)
-        // Hover = a SUBTLE boundary grow of the pill (not the old full HUD). Click → full panel.
-        case .expanded:  return CGSize(width: metrics.notchWidth + config.sideZone * 2 + 20, height: metrics.notchHeight + 14)
+        case .expanded:  return CGSize(width: metrics.notchWidth + config.sideZone * 2 + 20, height: metrics.notchHeight + (revealing ? 36 : 12))
         case .full:      return config.openSize
         }
     }
@@ -34,14 +39,14 @@ struct NotchRootView: View {
         }
     }
 
-    /// CONTENT keeps the collapsed pill's WIDTH in the expanded state, so hovering only grows the
-    /// dark BACKDROP around the dots/text — the text never shifts. (Height grows for the hover label.)
+    /// CONTENT keeps the collapsed pill's WIDTH in the expanded state (so the side-zone dots/art stay
+    /// aligned to the notch — the top row never shifts); only the HEIGHT grows on hover to fit the
+    /// reveal row that drops below the notch.
     private var contentSize: CGSize {
         let w = metrics.notchWidth + config.sideZone * 2
         switch state {
         case .collapsed: return CGSize(width: w, height: metrics.notchHeight + 2)   // 2pt bottom hem, locked
-        // Content matches the collapsed pill exactly — only the backdrop (`size`) grows on hover.
-        case .expanded:  return CGSize(width: w, height: metrics.notchHeight)
+        case .expanded:  return CGSize(width: w, height: metrics.notchHeight + (revealing ? 32 : 0))  // +reveal row when an icon is hovered
         case .full:      return config.openSize
         }
     }
@@ -79,6 +84,7 @@ struct NotchRootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.spring(response: 0.32, dampingFraction: 0.84), value: state)
+        .animation(.spring(response: 0.3, dampingFraction: 0.86), value: hover.hoveredZone)   // grow/shrink as icons are hovered
         .environment(\.locale, loc.language.locale)   // language change re-renders via observed loc
     }
 
