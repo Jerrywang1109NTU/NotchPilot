@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Dashboard right-column **快捷动作 / Automations**. A grid of one-tap automation buttons; "＋ 新建"
-/// opens a glass chat where you describe an automation to Claude (headless `claude -p`), watch it stream,
-/// refine it over multiple turns, and save it as a button. All conversation/composing state lives in the
+/// opens a glass chat where you describe an automation to Claude or Codex CLI, refine the generated script
+/// over multiple turns, and save it as a button. All conversation/composing state lives in the
 /// injected `AutomationCenter`, so switching tabs or collapsing the panel never loses your chat.
 struct AutomationsView: View {
     @EnvironmentObject var config: AppConfig
@@ -43,7 +43,7 @@ struct AutomationsView: View {
                         .foregroundStyle(Theme.quiet)
                 }
             }
-            if !ClaudeCLI.isInstalled { cliMissingBanner }
+            if !center.hasAvailableGenerator { cliMissingBanner }
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
                     ForEach(automations) { cell($0) }
@@ -79,7 +79,7 @@ struct AutomationsView: View {
     }
 
     private var newCell: some View {
-        let ready = ClaudeCLI.isInstalled
+        let ready = center.hasAvailableGenerator
         return Button {
             if ready { center.startNew(); saveError = nil }
             else { flash(ok: false, text: L("auto.cli_needed")) }
@@ -118,6 +118,7 @@ struct AutomationsView: View {
                 }.buttonStyle(.plain)
                 Label(L("auto.new_title"), systemImage: "sparkles").font(.system(size: 12, weight: .bold)).foregroundStyle(.white.opacity(0.9))
                 Spacer()
+                generatorPicker
                 if !center.messages.isEmpty {
                     Button { center.startNew() } label: {
                         Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.5))
@@ -140,7 +141,7 @@ struct AutomationsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     if center.messages.isEmpty {
-                        Text(L("auto.intro"))
+                        Text(L("auto.intro", center.generator.title))
                             .font(.system(size: 10)).foregroundStyle(Theme.quiet)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -155,13 +156,52 @@ struct AutomationsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var generatorPicker: some View {
+        HStack(spacing: 2) {
+            ForEach(AutomationCenter.Generator.allCases, id: \.self) { generator in
+                let selected = center.generator == generator
+                let tint = generatorTint(generator)
+                Button { center.selectGenerator(generator) } label: {
+                    HStack(spacing: 4) {
+                        Circle().fill(tint).frame(width: 5, height: 5)
+                        Text(generator.title)
+                            .font(.system(size: 9, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(selected ? Color.white : Theme.muted)
+                    .padding(.horizontal, 6)
+                    .frame(height: 19)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(selected ? tint.opacity(0.18) : .clear))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .stroke(selected ? tint.opacity(0.34) : .clear, lineWidth: 0.5))
+                    .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(!generator.isInstalled || center.phase == .generating)
+                .opacity(generator.isInstalled ? 1 : 0.32)
+                .help("\(generator.title) CLI")
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.045)))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .stroke(Color.white.opacity(0.08), lineWidth: 0.5))
+    }
+
+    private func generatorTint(_ generator: AutomationCenter.Generator) -> Color {
+        generator == .claude ? Theme.claude : Theme.codex
+    }
+
+    private var generatorAccent: Color { generatorTint(center.generator) }
+
     @ViewBuilder private func bubble(_ m: AutomationCenter.Message) -> some View {
         if m.role == .user {
             HStack {
                 Spacer(minLength: 28)
                 Text(m.text).font(.system(size: 10.5)).foregroundStyle(.white)
                     .padding(.horizontal, 9).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 9).fill(Theme.claude.opacity(0.85)))
+                    .background(RoundedRectangle(cornerRadius: 9).fill(generatorAccent.opacity(0.85)))
             }
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -183,7 +223,7 @@ struct AutomationsView: View {
     private func draftCard(_ d: AutomationDraft) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
-                Image(systemName: d.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.claude)
+                Image(systemName: d.icon).font(.system(size: 13, weight: .semibold)).foregroundStyle(generatorAccent)
                 Text(d.name).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
                 Text(d.runner.rawValue).font(.system(size: 8, weight: .semibold, design: .monospaced))
                     .padding(.horizontal, 4).padding(.vertical, 1)
@@ -198,7 +238,7 @@ struct AutomationsView: View {
             .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.4)))
             Button { save(d) } label: {
                 Label(L("auto.save_button"), systemImage: "tray.and.arrow.down.fill").font(.system(size: 10, weight: .semibold))
-            }.buttonStyle(.borderedProminent).controlSize(.small).tint(Theme.claude)
+            }.buttonStyle(.borderedProminent).controlSize(.small).tint(generatorAccent)
         }
         .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.25)))
     }
@@ -213,7 +253,7 @@ struct AutomationsView: View {
                 .disabled(center.phase == .generating)
             Button { center.phase == .generating ? center.cancel() : center.send() } label: {
                 Image(systemName: center.phase == .generating ? "stop.circle.fill" : "arrow.up.circle.fill")
-                    .font(.system(size: 19)).foregroundStyle(center.phase == .generating ? .orange : Theme.claude)
+                    .font(.system(size: 19)).foregroundStyle(center.phase == .generating ? .orange : generatorAccent)
             }
             .buttonStyle(.plain)
             .disabled(center.phase != .generating && center.intent.trimmingCharacters(in: .whitespaces).isEmpty)

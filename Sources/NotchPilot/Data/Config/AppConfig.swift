@@ -78,7 +78,7 @@ struct ConfigData: Codable, Equatable {
     // Feature tabs (the dashboard + settings tabs are always available).
     var filesTabEnabled = true
 
-    // Saved one-tap automations (dashboard right column). Generated via `claude -p`, frozen at save.
+    // Saved one-tap automations (dashboard right column). Generated via Claude Code or Codex, frozen at save.
     var automations: [AutomationButton] = []
 
     // Budgets (Claude proxy ring denominators) + refresh cadence.

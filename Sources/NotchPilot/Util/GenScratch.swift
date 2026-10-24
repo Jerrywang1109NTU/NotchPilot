@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where NotchPilot's OWN headless `claude -p` calls run (automation generation + handoff summaries).
+/// Where NotchPilot's OWN headless CLI calls run (Claude/Codex automation generation + handoff summaries).
 ///
 /// Those calls write a `<session-id>.jsonl` transcript into `~/.claude/projects/**`, which would
 /// otherwise show up as a user "session" in the 会话 list. Pinning the child process's cwd to ONE

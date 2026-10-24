@@ -18,8 +18,8 @@ struct AutomationButton: Codable, Equatable, Identifiable {
     }
 }
 
-/// The structured result Claude returns from a generation turn (before it's saved as a button). Maps
-/// 1:1 to the `--json-schema` we pass to `claude -p`, parsed from the stream's `result.structured_output`.
+/// The structured result a generation provider returns (before it's saved as a button). Maps 1:1 to the
+/// JSON Schema passed to Claude Code or Codex.
 struct AutomationDraft: Equatable {
     var name: String
     var icon: String
@@ -57,10 +57,10 @@ struct AutomationDraft: Equatable {
 }
 
 /// The generation contract + a static safety scan. Centralizes the `--json-schema` and the system
-/// prompt that turns a headless `claude -p` into "a NotchPilot automation generator".
+/// prompt that turns either headless CLI into "a NotchPilot automation generator".
 enum NotchAutomation {
 
-    /// JSON Schema handed to `claude -p --json-schema` → forces the structured output we parse.
+    /// JSON Schema handed to the selected CLI → forces the structured output we parse.
     static let schemaJSON = """
     {"type":"object","additionalProperties":false,"properties":{\
     "name":{"type":"string","description":"Short Chinese label for the button, e.g. 发周报邮件"},\
@@ -71,8 +71,8 @@ enum NotchAutomation {
     "required":["name","icon","runner","script","summary"]}
     """
 
-    /// Appended to the headless session's system prompt. Tools are disabled at the CLI level too, so the
-    /// model can only WRITE a script, never execute anything during generation.
+    /// Generation contract for both CLIs. Claude denies its listed tools; Codex uses a read-only
+    /// sandbox and is instructed not to use tools. Saved scripts still require the user's review.
     static let systemPrompt = """
     You are NotchPilot's automation generator. The user describes, in natural language, a macOS automation \
     they want as a one-tap button. Produce exactly ONE self-contained automation via the structured output.

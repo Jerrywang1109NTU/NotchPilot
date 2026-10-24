@@ -139,8 +139,6 @@ enum HandoffSummarizer {
     }
 
     static func resolveClaude() -> String? {
-        let c = ["\(NSHomeDirectory())/.local/bin/claude", "/opt/homebrew/bin/claude",
-                 "/usr/local/bin/claude", "\(NSHomeDirectory())/.claude/local/claude"]
-        return c.first { FileManager.default.isExecutableFile(atPath: $0) }
+        ClaudeCLI.resolve()
     }
 }

@@ -13,15 +13,34 @@
 set -e
 cd "$(dirname "$0")"
 
-DD=/tmp/NotchPilot-dd
+DD=${NOTCHPILOT_DERIVED_DATA:-/tmp/NotchPilot-dd}
 APP="$DD/Build/Products/Debug/NotchPilot.app"
+REVISION=$(git rev-parse --short=12 HEAD 2>/dev/null || printf 'unrecorded')
+if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+    REVISION="$REVISION-dirty"
+fi
 
 xattr -cr Sources Resources NotchPilot 2>/dev/null || true
 
 xcodegen generate >/dev/null
+BUILD_LOG=$(mktemp /tmp/notchpilot-build.XXXXXX)
+set +e
+# Xcode's Swift macro server creates its own sandbox. When this script is run from
+# an already-sandboxed host (for example Codex), that nested sandbox is rejected
+# before SwiftUI's built-in macros can respond. The app is intentionally unsandboxed
+# and this flag only affects the local compiler invocation.
+SWIFT_BUILD_FLAGS='$(inherited) -disable-sandbox'
 xcodebuild -project NotchPilot.xcodeproj -scheme NotchPilot -configuration Debug \
-    -derivedDataPath "$DD" build 2>&1 | \
-    grep -iE "error:|BUILD SUCCEEDED|BUILD FAILED" || true
+    -derivedDataPath "$DD" OTHER_SWIFT_FLAGS="$SWIFT_BUILD_FLAGS" \
+    NOTCHPILOT_SOURCE_REVISION="$REVISION" build 2>&1 | tee "$BUILD_LOG" | \
+    grep -iE "error:|BUILD SUCCEEDED|BUILD FAILED"
+BUILD_RC=${PIPESTATUS[0]}
+set -e
+if [ "$BUILD_RC" -ne 0 ]; then
+    echo "Build failed. Full log: $BUILD_LOG" >&2
+    exit "$BUILD_RC"
+fi
+rm -f "$BUILD_LOG"
 
 echo "App: $APP"
 

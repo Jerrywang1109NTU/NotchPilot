@@ -9,6 +9,7 @@ settings:
     SWIFT_VERSION: "5.0"            # Swift 5 language mode: smoother AppKit/SwiftUI glue, no strict-concurrency churn for a self-use app
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: "1"
+    NOTCHPILOT_SOURCE_REVISION: "unrecorded"
     DEVELOPMENT_TEAM: ""
 targets:
   NotchPilot:
